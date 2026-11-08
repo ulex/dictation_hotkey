@@ -43,8 +43,8 @@ const TOGGLE: u32 = WM_APP + 2;
 const RESULT: u32 = WM_APP + 3;
 // WM_APP + 4 is overlay::STOP_MESSAGE.
 const RDP_FOREGROUND: u32 = WM_APP + 5;
-const RDP_HOOK_TIMER: usize = 3;
-const RDP_HOOK_INTERVAL_MS: u32 = 1000;
+const REFRESH_HOOK: u32 = WM_APP + 6;
+const HOOK_INTERVAL_MS: u32 = 1000;
 const SETTINGS: usize = 1;
 const LOGS: usize = 2;
 const COPY: usize = 3;
@@ -207,10 +207,8 @@ struct App {
     core: Controller,
     worker: Option<JoinHandle<()>>,
     control: Option<Control>,
-    hook: HHOOK,
+    hook_thread: u32,
     foreground_hook: HWINEVENTHOOK,
-    rdp_timer: bool,
-    hook_refresh_failed: bool,
     custom_id: i32,
     status: String,
     pending: String,
@@ -222,8 +220,13 @@ struct App {
     partial_fallback: bool,
     quitting: bool,
 }
-impl App {
-    fn refresh_keyboard_hook(&mut self) {
+#[derive(Default)]
+struct KeyboardHook {
+    hook: HHOOK,
+    hook_refresh_failed: bool,
+}
+impl KeyboardHook {
+    fn refresh(&mut self) {
         unsafe {
             // Install first: on failure the previous hook remains in place.
             // Both hooks run on this thread and share the existing MATCHER;
@@ -248,35 +251,61 @@ impl App {
             if let Some(error) = error {
                 if !self.hook_refresh_failed {
                     logs_ui::log(&format!(
-                        "RDP keyboard hook refresh failed (Windows error {error})"
+                        "Keyboard hook refresh failed (Windows error {error})"
                     ));
                 }
                 self.hook_refresh_failed = true;
             } else {
                 if self.hook_refresh_failed {
-                    logs_ui::log("RDP keyboard hook refresh recovered");
+                    logs_ui::log("Keyboard hook refresh recovered");
                 }
                 self.hook_refresh_failed = false;
             }
         }
     }
-    fn update_rdp_hook(&mut self) {
-        unsafe {
-            if !self.quitting && crate::rdp::foreground_is_rdp() {
-                self.refresh_keyboard_hook();
-                if !self.rdp_timer {
-                    self.rdp_timer =
-                        SetTimer(self.hwnd, RDP_HOOK_TIMER, RDP_HOOK_INTERVAL_MS, None) != 0;
-                    if !self.rdp_timer {
-                        logs_ui::log("Unable to start RDP keyboard hook refresh timer");
-                    }
-                }
-            } else if self.rdp_timer {
-                KillTimer(self.hwnd, RDP_HOOK_TIMER);
-                self.rdp_timer = false;
-            }
+}
+impl Drop for KeyboardHook {
+    fn drop(&mut self) {
+        if !self.hook.is_null() {
+            unsafe { UnhookWindowsHookEx(self.hook) };
         }
     }
+}
+// WH_KEYBOARD_LL callbacks are delivered to the installer's message loop.
+// Keep that loop independent of clipboard, tray and other blocking UI work.
+fn start_hook_thread() -> io::Result<(JoinHandle<()>, u32, bool)> {
+    let (ready, started) = std::sync::mpsc::sync_channel(1);
+    let worker = std::thread::Builder::new()
+        .name("keyboard-hook".into())
+        .spawn(move || unsafe {
+            let mut msg: MSG = zeroed();
+            PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE); // create thread queue
+            let mut keyboard = KeyboardHook::default();
+            keyboard.refresh();
+            let timer = SetTimer(null_mut(), 0, HOOK_INTERVAL_MS, None);
+            if timer == 0 {
+                logs_ui::log("Unable to start keyboard hook recovery timer");
+            }
+            let id = windows_sys::Win32::System::Threading::GetCurrentThreadId();
+            if ready.send((id, !keyboard.hook.is_null())).is_ok() {
+                while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                    if msg.message == REFRESH_HOOK
+                        || (msg.message == WM_TIMER && msg.wParam == timer)
+                    {
+                        keyboard.refresh();
+                    } else {
+                        DispatchMessageW(&msg);
+                    }
+                }
+            }
+            if timer != 0 {
+                KillTimer(null_mut(), timer);
+            }
+        })?;
+    let (id, installed) = started.recv().map_err(io::Error::other)?;
+    Ok((worker, id, installed))
+}
+impl App {
     fn capturing(&self) -> bool {
         matches!(
             self.core.phase,
@@ -834,11 +863,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         RDP_FOREGROUND => {
-            with_app(App::update_rdp_hook);
-            0
-        }
-        WM_TIMER if wp == RDP_HOOK_TIMER => {
-            with_app(App::update_rdp_hook);
+            with_app(|app| {
+                if !app.quitting && crate::rdp::foreground_is_rdp() {
+                    PostThreadMessageW(app.hook_thread, REFRESH_HOOK, 0, 0);
+                }
+            });
             0
         }
         WM_TIMER if wp == 1 => {
@@ -933,15 +962,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_DESTROY => {
             let _ = clipboard::restore(hwnd);
             with_app(|app| {
-                KillTimer(hwnd, RDP_HOOK_TIMER);
-                app.rdp_timer = false;
                 if !app.foreground_hook.is_null() {
                     UnhookWinEvent(app.foreground_hook);
                     app.foreground_hook = null_mut();
-                }
-                if !app.hook.is_null() {
-                    UnhookWindowsHookEx(app.hook);
-                    app.hook = null_mut();
                 }
                 UnregisterHotKey(hwnd, 1);
                 UnregisterHotKey(hwnd, 2);
@@ -1042,6 +1065,8 @@ pub fn run() -> Result<(), String> {
         COPILOT.store(config.boolean("hotkey_copilot"), Ordering::Relaxed);
         let custom = hotkey::parse(config.string("hotkey_custom"));
         let missing_key = config.string("api_key").is_empty();
+        let (hook_worker, hook_thread, hook_installed) = start_hook_thread()
+            .map_err(|e| format!("Unable to start keyboard hook thread: {e}"))?;
         APP.with(|cell| {
             *cell.borrow_mut() = Some(App {
                 hwnd,
@@ -1052,10 +1077,8 @@ pub fn run() -> Result<(), String> {
                 core: Controller::default(),
                 worker: None,
                 control: None,
-                hook: null_mut(),
+                hook_thread,
                 foreground_hook: null_mut(),
-                rdp_timer: false,
-                hook_refresh_failed: false,
                 custom_id: 1,
                 status: "Ready".into(),
                 pending: String::new(),
@@ -1079,10 +1102,8 @@ pub fn run() -> Result<(), String> {
                 });
             }
         }
-        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), instance, 0);
         with_app(|app| {
-            app.hook = hook;
-            if hook.is_null() {
+            if !hook_installed {
                 app.show(
                     "Win+H/Copilot hook unavailable; use a custom shortcut",
                     true,
@@ -1106,8 +1127,6 @@ pub fn run() -> Result<(), String> {
             if foreground_hook.is_null() {
                 logs_ui::log("RDP foreground notifications unavailable");
             }
-            // Also cover an RDP session that was foreground before app startup.
-            app.update_rdp_hook();
         });
         logs_ui::log("Native app ready; microphone and network are inactive");
         if missing_key {
@@ -1124,6 +1143,8 @@ pub fn run() -> Result<(), String> {
                 DispatchMessageW(&msg);
             }
         }
+        PostThreadMessageW(hook_thread, WM_QUIT, 0, 0);
+        let _ = hook_worker.join();
         APP.with(|cell| {
             cell.borrow_mut().take();
         });
