@@ -68,6 +68,10 @@ Manual validation on an unlocked Windows desktop (do not run unattended):
 - Hold a shortcut across a refresh tick, exercise key repeat and both Windows-key release orders, and verify no duplicate toggles, stuck modifiers, or unwanted Start activation. Bare Windows-key behavior is unchanged.
 - Verify custom shortcuts, Escape-to-stop, overlay Stop, clipboard restoration, and quitting still work. Test remote text insertion separately from shortcut interception.
 
+## Linux build and packaging
+
+- With the GNOME companion, start dictation in both windowed and fullscreen apps. Check that the badge stays at the bottom center of the starting monitor across focus and fullscreen changes, passes clicks through and leaves typing focus intact. Verify Recording → Processing → hidden, including cleanup on quit or extension disable.
+
 ## macOS build and packaging
 
 Install Xcode Command Line Tools and Rust 1.99.0. Swift is supplied by the Apple tools; no additional Rust dependencies are needed for macOS. Build.rs compiles the native Swift framework adapter only for macOS targets.

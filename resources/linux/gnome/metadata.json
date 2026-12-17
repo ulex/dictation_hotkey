@@ -1,0 +1,8 @@
+{
+  "uuid": "dictation-hotkey@ulex.github.io",
+  "name": "Dictation Hotkey",
+  "description": "Panel controls, an on-screen recording indicator, a global shortcut and direct Unicode text insertion for the Dictation Hotkey desktop app.",
+  "shell-version": ["48"],
+  "version": 3,
+  "url": "https://github.com/ulex/dictation_hotkey"
+}

@@ -42,6 +42,10 @@ Right-click the tray icon for Settings, Logs, Copy Last Text, batch mode, and Qu
 
 Settings are stored in `%APPDATA%/dictation_hotkey/config.json`. Existing settings from the Python app remain compatible; the first pre-native configuration is backed up as `config.pre-native.json` when settings are saved.
 
+### Linux (GNOME Wayland)
+
+The GNOME companion shows a **Recording** badge at the bottom center of the monitor where you start dictation. It stays there when you switch windows or enter or leave fullscreen. The badge lets clicks through and keeps the text field focused. Use the shortcut to stop. The badge switches to **Processing…** and disappears when dictation finishes.
+
 ### macOS
 
 Build from source using the instructions below, or use the matching `DictationHotkey-macos-arm64.zip` / `DictationHotkey-macos-x64.zip` release artifact. Move **Dictation Hotkey.app** to Applications and launch it. Open Settings from the microphone menu-bar icon and enter your Mistral API key.
