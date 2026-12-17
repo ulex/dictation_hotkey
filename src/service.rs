@@ -46,7 +46,7 @@ fn write_all(request: &Handle, mut bytes: &[u8]) -> io::Result<()> {
 }
 /// Batch intentionally ignores the custom realtime host. No automatic billing-ambiguous retries.
 pub fn batch(
-    wav: &Path,
+    recording: &Path,
     model: &str,
     api_key: &str,
     cancelled: Arc<AtomicBool>,
@@ -60,11 +60,11 @@ pub fn batch(
     if cancelled.load(Ordering::Acquire) {
         return Err(io::Error::other("cancelled"));
     }
-    let mut file = File::open(wav)?;
-    let wav_bytes = file.metadata()?.len();
+    let mut file = File::open(recording)?;
+    let audio_bytes = file.metadata()?.len();
     let boundary = format!("dh-{}", random_name()?);
-    let multipart = Multipart::new(&boundary, model, wav_bytes)?;
-    timing.set_audio_bytes(wav_bytes);
+    let multipart = Multipart::new(&boundary, model, audio_bytes)?;
+    timing.set_audio_bytes(audio_bytes);
     let network_started = Instant::now();
     unsafe {
         let session = Handle::new(
@@ -195,7 +195,7 @@ pub fn batch(
                     return Err(io::Error::other(crate::wire::batch_error(
                         status,
                         model,
-                        wav_bytes,
+                        audio_bytes,
                         &[],
                     )));
                 }
@@ -207,7 +207,10 @@ pub fn batch(
         timing.record(BatchPhase::NetworkTotal, network_started.elapsed());
         if status != 200 {
             return Err(io::Error::other(crate::wire::batch_error(
-                status, model, wav_bytes, &body,
+                status,
+                model,
+                audio_bytes,
+                &body,
             )));
         }
         let parse_started = Instant::now();

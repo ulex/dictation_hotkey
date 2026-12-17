@@ -12,14 +12,16 @@ Before downloading, you might want to try the [online demo](https://huggingface.
 - **Multiple hotkey options** — Win+H (replaces Windows dictation), Copilot key, or a custom shortcut; macOS defaults to Control+Option+D; GNOME requests Ctrl+Alt+D
 - **Recording status** — click Stop in the overlay or the GNOME notification
 - **Escape to stop** — global on Windows, subject to permissions on macOS, and when the app has focus on GNOME
-- **Batch transcription mode** — records first, then uploads a bounded temporary WAV to Mistral
+- **Batch transcription mode** — losslessly compresses audio to a bounded temporary FLAC while recording, then uploads it to Mistral after Stop
 - **Native applications** — Windows executable, macOS menu-bar app and Linux GTK app; no Python, Qt, or bundled speech model required
 
 ![](.github/settings.png)
 
 ## Native Rust application
 
-Dictation Hotkey shares a Rust session engine, bounded audio queues, temporary WAV spool, configuration and Mistral protocol across Windows, macOS and Linux. Linux uses GTK 3, PipeWire’s PulseAudio interface, GNOME desktop portals and Rust networking. Windows uses Win32, WASAPI and WinHTTP. macOS uses a small Swift adapter for AppKit, AVAudioEngine, URLSession, global shortcuts and native text insertion. The Windows controller lives in `src/platform/windows/`; macOS adapters live in `src/platform/macos/`.
+Dictation Hotkey shares a Rust session engine, bounded audio queues, temporary FLAC spool, configuration and Mistral protocol across Windows, macOS and Linux. Linux uses GTK 3, PipeWire’s PulseAudio interface, GNOME desktop portals and Rust networking. Windows uses Win32, WASAPI and WinHTTP. macOS uses a small Swift adapter for AppKit, AVAudioEngine, URLSession, global shortcuts and native text insertion. The Windows controller lives in `src/platform/windows/`; macOS adapters live in `src/platform/macos/`.
+
+Audio capture and realtime transport remain 16 kHz mono PCM16. A small pure-Rust FLAC encoder compresses each recording incrementally in the session worker, without FFmpeg or system codec dependencies. Stop encodes only the remaining partial block and finalizes metadata; it never converts the entire recording. Batch uploads and realtime fallback use the FLAC file, which is deleted when the session ends. Compression savings depend on the microphone and background noise.
 
 ## Getting Started
 

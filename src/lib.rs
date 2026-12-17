@@ -6,6 +6,7 @@ pub mod bounded;
 pub mod clipboard;
 pub mod config;
 pub mod diagnostics;
+mod flac;
 pub mod hotkey;
 #[cfg(windows)]
 pub mod logs_ui;

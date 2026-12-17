@@ -81,7 +81,7 @@ impl Multipart {
         {
             return Err(io::Error::other("invalid multipart fields"));
         }
-        let prefix = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"recording.wav\"\r\nContent-Type: audio/wav\r\n\r\n");
+        let prefix = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"recording.flac\"\r\nContent-Type: audio/flac\r\n\r\n");
         let suffix = format!("\r\n--{boundary}--\r\n");
         let total = file_len
             .checked_add(prefix.len() as u64)
@@ -97,8 +97,8 @@ impl Multipart {
 }
 /// Only emit known, non-sensitive provider error identifiers. Never surface the response
 /// message/body: validation messages may echo request fields (including credentials).
-pub fn batch_error(status: u32, model: &str, wav_bytes: u64, body: &[u8]) -> String {
-    let mut result = format!("batch API HTTP {status} (model: {model}, WAV bytes: {wav_bytes})");
+pub fn batch_error(status: u32, model: &str, audio_bytes: u64, body: &[u8]) -> String {
+    let mut result = format!("batch API HTTP {status} (model: {model}, FLAC bytes: {audio_bytes})");
     if let Ok(json) = serde_json::from_slice::<serde_json::Value>(body) {
         let detail = json
             .get("detail")
@@ -140,7 +140,7 @@ pub fn batch_error(status: u32, model: &str, wav_bytes: u64, body: &[u8]) -> Str
             result.push_str(&format!("; field: {field}"));
         }
     }
-    result.push_str(". Check batch model, WAV format, API key and quota in Settings.");
+    result.push_str(". Check batch model, FLAC format, API key and quota in Settings.");
     result
 }
 pub fn batch_text(body: &[u8]) -> io::Result<String> {
@@ -194,7 +194,8 @@ mod tests {
     fn multipart_lengths_and_injection() {
         let m = Multipart::new("safe-boundary", "model", 44).unwrap();
         assert_eq!(m.total as usize, m.prefix.len() + 44 + m.suffix.len());
-        assert!(m.prefix.contains("filename=\"recording.wav\""));
+        assert!(m.prefix.contains("filename=\"recording.flac\""));
+        assert!(m.prefix.contains("Content-Type: audio/flac\r\n"));
         assert!(Multipart::new("bad\r\n", "model", 0).is_err());
         assert!(Multipart::new("good", "bad\r\nmodel", 0).is_err());
         assert!(Multipart::new("good", "model", u64::MAX).is_err());

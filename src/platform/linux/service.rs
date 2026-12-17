@@ -1,4 +1,4 @@
-//! HTTPS upload. Chain the framing and file readers instead of staging a second WAV.
+//! HTTPS upload. Stream multipart framing and the already-compressed FLAC file.
 use crate::{
     diagnostics::{BatchPhase, BatchTimingLog},
     session::MAX_TRANSCRIPT_BYTES,
@@ -41,7 +41,7 @@ pub(super) async fn interruptible<T>(
 }
 
 pub fn batch(
-    wav: &Path,
+    recording: &Path,
     model: &str,
     api_key: &str,
     cancelled: Arc<AtomicBool>,
@@ -52,7 +52,7 @@ pub fn batch(
     }
     let mut timings = BatchTimingLog::new(measure);
     executor()?.block_on(interruptible(&cancelled, || false, async {
-        let file = tokio::fs::File::open(wav).await?;
+        let file = tokio::fs::File::open(recording).await?;
         let size = file.metadata().await?.len();
         timings.set_audio_bytes(size);
         let boundary = format!("dh-{}", spool::random_name()?);

@@ -86,7 +86,7 @@ impl Drop for Upload {
     }
 }
 pub fn batch(
-    wav: &Path,
+    recording: &Path,
     model: &str,
     api_key: &str,
     cancelled: Arc<AtomicBool>,
@@ -98,11 +98,11 @@ pub fn batch(
     }
     let staging_started = Instant::now();
     let boundary = format!("dh-{}", random_name()?);
-    let mut source = File::open(wav)?;
-    let wav_bytes = source.metadata()?.len();
-    let multipart = Multipart::new(&boundary, model, wav_bytes)?;
-    timing.set_audio_bytes(wav_bytes);
-    let path = wav.with_file_name(format!("dh-{}.upload", random_name()?));
+    let mut source = File::open(recording)?;
+    let audio_bytes = source.metadata()?.len();
+    let multipart = Multipart::new(&boundary, model, audio_bytes)?;
+    timing.set_audio_bytes(audio_bytes);
+    let path = recording.with_file_name(format!("dh-{}.upload", random_name()?));
     use std::os::unix::fs::OpenOptionsExt;
     let mut destination = OpenOptions::new()
         .write(true)
@@ -111,7 +111,8 @@ pub fn batch(
         .open(&path)?;
     let upload = Upload(path);
     destination.write_all(multipart.prefix.as_bytes())?;
-    // Copy in bounded chunks and remain cancellable while staging the multipart file.
+    // Copy the already-compressed FLAC in bounded chunks; no post-Stop conversion.
+    // Remain cancellable while staging the multipart file for URLSession.
     use io::Read;
     let mut block = [0u8; 32768];
     loop {
