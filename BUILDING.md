@@ -1,6 +1,6 @@
 # Building and validating Dictation Hotkey
 
-Windows 10/11 x64, macOS 13+ and Linux (GNOME Wayland) native implementation of Dictation Hotkey. This is the only application implementation in the repository; the legacy Python/Qt app and build pipeline have been removed. All platforms use the shared Rust session workers, config, protocol and bounded temporary WAV spool. Windows keeps the existing `%APPDATA%/dictation_hotkey/config.json` settings format and uses Win32 UI, WASAPI capture, WinHTTP networking and clipboard/SendInput output. macOS supplies AppKit, AVAudioEngine, URLSession and CGEvent adapters.
+Windows 10/11 x64, macOS 13+ and Linux (GNOME Wayland) native implementation of Dictation Hotkey. This is the only application implementation in the repository; the legacy Python/Qt app and build pipeline have been removed. All platforms use the shared Rust session workers, config, protocol and bounded temporary FLAC spool. Windows keeps the existing `%APPDATA%/dictation_hotkey/config.json` settings format and uses Win32 UI, WASAPI capture, WinHTTP networking and clipboard/SendInput output. macOS supplies AppKit, AVAudioEngine, URLSession and CGEvent adapters.
 
 ## What is implemented
 
@@ -8,9 +8,9 @@ Windows 10/11 x64, macOS 13+ and Linux (GNOME Wayland) native implementation of 
 - Win+H/Copilot low-level hotkey suppression plus custom `RegisterHotKey` shortcuts.
 - Click-to-stop overlay, Settings dialog, Logs dialog, Copy Last Text, batch-mode toggle, startup shortcut management.
 - Event-driven WASAPI capture to 16 kHz mono PCM16 through the Windows audio engine.
-- Incremental temporary WAV spool with a one-hour/size cap and drop-time deletion; no full-session audio buffer in RAM.
+- Incremental lossless FLAC spool with a one-hour PCM quota, a separate encoded-file size cap and drop-time deletion; no full-session audio buffer in RAM. The pure-Rust encoder runs on the session worker in 4096-sample (256 ms) blocks during recording. Stop encodes at most one final partial block, updates 34 bytes of metadata and syncs/closes the file; it never rereads or converts the full recording. Realtime audio and silence warmup are unchanged, and warmup never enters the FLAC.
 - Mistral realtime WebSocket adapter over WinHTTP with SDK-equivalent warmup, audio append, flush/end, bounded receive parsing, and graceful finalization.
-- Mistral batch upload over WinHTTP using streamed multipart WAV upload.
+- Mistral batch upload over WinHTTP using streamed multipart FLAC upload (`recording.flac`, `audio/flac`). Linux and macOS use the same framing. Encoding is lossless and uses fast fixed predictors, with no FFmpeg or installed codec requirement.
 - Safe fallback policy: before any inserted realtime text, batch fallback can insert/copy the complete result; after partial insertion, the complete batch result is retained for Copy Last Text, without automatically inserting it or replacing the clipboard.
 - Clipboard paste and Unicode keystroke output with tagged injected events and bounded pacing. Paste snapshots the original clipboard formats and restores them on a UI timer after 300 ms. Ownership and Unicode-data identity prevent Windows' synthesized ANSI/OEM formats from being mistaken for a new copy; genuine newer copies are not overwritten. Logs report restoration or a newer-copy skip, without recording clipboard content. Copy Last Text, Copy Logs, and tray-left-click clipboard-only recording intentionally replace the clipboard; use a recording hotkey for automatic paste. Clipboard preservation is capped at 256 formats / 64 MiB; unsupported private formats fail without replacing the clipboard (use keystroke output instead). Very slow or remote targets may consume paste after the restoration delay and need keystroke output.
 
@@ -128,7 +128,7 @@ Default signing is ad-hoc, suitable for local builds. Pass `--identity 'Develope
 
 For development, `cargo run --locked` locates the Swift dylib in Cargo's build output and embeds the microphone privacy declaration. For normal use, install the bundle in Applications so its identity, permissions and login item remain stable.
 
-macOS adapters retain the shared 16 kHz mono PCM16 format, bounded queues, session tickets, fallback policy and WAV limits. Multipart upload is staged into a private temporary file and streamed by URLSession, with a maximum disk cost of roughly two bounded WAVs, rather than loading audio into memory. Responses and WebSocket messages are bounded, redirects are disabled, and cancellation closes native network tasks. Unknown config fields and the first pre-native backup remain preserved. Mac shortcut and login fields are separate from Windows settings.
+macOS adapters retain the shared 16 kHz mono PCM16 format, bounded queues, session tickets, fallback policy and recording limits. Multipart upload is staged into a private temporary file and streamed by URLSession, with a maximum disk cost of roughly two bounded FLAC files, rather than loading audio into memory. The staged file is a copy of already-compressed audio, not a post-Stop conversion. Responses and WebSocket messages are bounded, redirects are disabled, and cancellation closes native network tasks. Unknown config fields and the first pre-native backup remain preserved. Mac shortcut and login fields are separate from Windows settings.
 
 ## macOS manual validation
 
@@ -159,7 +159,7 @@ Windows 11 rounded window frames are requested on a best-effort basis; Windows 1
 
 ## Validation status
 
-The portable core has automated tests for config migration, hotkey parsing, bounded queues, session state, protocol parsing/framing, WAV spooling, multipart sizing, and output edge cases. Windows build and smoke-test results are recorded in [`benchmarks/WINDOWS_VALIDATION.md`](benchmarks/WINDOWS_VALIDATION.md), with raw idle measurements under `benchmarks/windows/`.
+The portable core has automated tests for config migration, hotkey parsing, bounded queues, session state, protocol parsing/framing, incremental FLAC spooling (independent lossless decoding, tiny/final frames, online checksum, quotas, failure handling and cleanup), multipart sizing, and output edge cases. Encoder performance, executable-size measurements and remaining API checks are recorded in [`benchmarks/FLAC_VALIDATION.md`](benchmarks/FLAC_VALIDATION.md). Windows build and smoke-test results are recorded in [`benchmarks/WINDOWS_VALIDATION.md`](benchmarks/WINDOWS_VALIDATION.md), with raw idle measurements under `benchmarks/windows/`.
 
 Opt-in tests (run from the repository root):
 
@@ -178,8 +178,12 @@ Remove-Item Env:DICTATION_TEST_EXE
 # then checks both Win keys/release orders trigger Settings without opening Start.
 cargo test --locked --test windows_hotkey -- --ignored --test-threads=1
 
-# Simulated one-hour WAV spool (115.2 MB, deleted after the test).
-cargo test --locked --lib -- --ignored --test-threads=1
+# Simulated one-hour FLAC spool (115.2 MB of PCM, compressed file deleted after test).
+cargo test --release --locked --lib long_recording -- --ignored --nocapture
+
+# Synthetic compression/encoding benchmark; no microphone, credentials or desktop.
+# Reports encode time, longest append, finalization time and compressed bytes.
+cargo test --release --locked --test flac_spool synthetic_compression -- --ignored --nocapture
 
 # Opens the default microphone for two seconds; counts/discards audio, no upload.
 cargo test --locked --test windows_io wasapi -- --ignored --nocapture

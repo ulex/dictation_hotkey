@@ -229,18 +229,19 @@ pub fn spawn(
                     String::new()
                 } else {
                     let finalize_started = Instant::now();
-                    let finalized = spool.finish();
+                    let finalized = spool.finish().map(|path| path.to_owned());
                     let finalize_elapsed = finalize_started.elapsed();
                     if offline {
                         diagnostics::log(&format!(
-                            "Offline timing: wav_finalize_ms={}",
-                            finalize_elapsed.as_millis()
+                            "Offline timing: flac_finalize_ms={} pcm_bytes={audio_bytes} flac_bytes={}",
+                            finalize_elapsed.as_millis(),
+                            spool.len()
                         ));
                     }
-                    let wav = finalized?.to_owned();
+                    let recording = finalized?;
                     let batch_started = Instant::now();
                     let result = service::batch(
-                        &wav,
+                        &recording,
                         default(config.string("offline_model"), wire::DEFAULT_BATCH_MODEL),
                         config.string("api_key"),
                         control.abort.clone(),

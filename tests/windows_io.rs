@@ -82,7 +82,7 @@ fn cancelled_transports_return_promptly() {
     )
     .is_err());
     assert!(service::batch(
-        std::path::Path::new("nonexistent.wav"),
+        std::path::Path::new("nonexistent.flac"),
         wire::DEFAULT_BATCH_MODEL,
         "test-key",
         cancelled,

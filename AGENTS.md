@@ -4,7 +4,7 @@ This file provides guidance to coding assistants working in this repository.
 
 ## What This Is
 
-Windows and macOS native tray/menu-bar dictation app implemented in Rust at the repository root (`Cargo.toml`, `src/`, `tests/`, and `resources/`). Global hotkeys toggle microphone recording. Realtime mode streams audio to Mistral and inserts text into the focused window as it arrives; batch mode records first and uploads a temporary WAV. Both modes require internet access and a Mistral API key.
+Windows and macOS native tray/menu-bar dictation app implemented in Rust at the repository root (`Cargo.toml`, `src/`, `tests/`, and `resources/`). Global hotkeys toggle microphone recording. Realtime mode streams audio to Mistral and inserts text into the focused window as it arrives; batch mode encodes lossless FLAC while recording and uploads the temporary file after Stop. Both modes require internet access and a Mistral API key.
 
 The legacy Python/Qt app and PyInstaller build have been removed. `tools/verify_sdk_protocol.py` is an optional development-only SDK fixture checker, not an application or build dependency.
 
@@ -31,7 +31,7 @@ See `BUILDING.md` for cross-building and opt-in Windows integration tests. Inter
 - `hotkey.rs`: Win+H/Copilot suppression and hotkey matching; custom shortcuts use `RegisterHotKey`.
 - `runtime.rs`: session-scoped capture, spooling, realtime networking, batch fallback, and cancellation workers.
 - `audio.rs`: event-driven WASAPI microphone capture.
-- `spool.rs`: bounded temporary WAV storage and cleanup.
+- `spool.rs`, `flac.rs`: bounded temporary FLAC storage, incremental lossless encoding and cleanup.
 - `service_ws.rs`, `service.rs`, `network_handle.rs`: WinHTTP realtime WebSocket and streamed batch upload.
 - `protocol.rs`, `wire.rs`: bounded provider parsing and request framing.
 - `session.rs`, `bounded.rs`: session/operation state and bounded event queues.
@@ -48,7 +48,7 @@ The Win32 UI thread owns application/session state and dispatches output. Record
 - The app supports Windows and macOS 13+; portable core tests can run on other platforms.
 - macOS builds require Xcode Command Line Tools. `python3 tools/package_macos.py` assembles the app bundle; never run microphone/input/login-item tests unattended.
 - macOS config uses `~/Library/Application Support/dictation_hotkey/config.json`; Windows settings and shortcut semantics remain compatible.
-- Audio must be PCM16 mono 16 kHz (`pcm_s16le`). Realtime setup sends the SDK-equivalent silence warmup before microphone audio; warmup must not enter the fallback WAV.
+- Audio must be PCM16 mono 16 kHz (`pcm_s16le`). Realtime setup sends the SDK-equivalent silence warmup before microphone audio; warmup must not enter the fallback FLAC. Compress PCM incrementally on the session worker, never on the capture callback or in a full-recording post-Stop conversion.
 - Keep queues, protocol parsing, logs, session state, and temporary audio storage bounded. Do not buffer entire recordings in RAM.
 - After partial realtime insertion, retain the full batch fallback result for Copy Last Text rather than automatically inserting duplicate text.
 - Tag injected input events so hotkey hooks ignore them; preserve Windows-key release suppression behavior.
