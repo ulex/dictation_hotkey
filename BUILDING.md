@@ -135,6 +135,7 @@ macOS adapters retain the shared 16 kHz mono PCM16 format, bounded queues, sessi
 Non-interactive tests do not record audio, upload to Mistral, modify the clipboard, inject text or register a login item. Before release, verify on both Apple Silicon and Intel:
 
 - First-run Settings and menu/overlay behavior; one running instance; unavailable shortcut and settings rollback.
+- Recording overlay: compact, dark rounded pill with a red dot and “Recording”, switching to “Processing…” after Stop and disappearing on completion/error. No title bar or Stop button; stop through the shortcut, Escape or menu. Verify it never takes keyboard focus, clicks pass through to the underlying app, it remains visible over fullscreen apps, and it stays centered on the session's display above the Dock (including multiple displays and Retina scaling).
 - Microphone approval/denial and missing/disconnected input devices; 16 kHz mono PCM16 conversion.
 - Accessibility approval/denial; paste and Unicode insertion (including emoji) into a controlled editor; clipboard-only recording and Copy Last Text.
 - Authenticated realtime and batch sessions; custom endpoint; disconnect before/after partial insertion, ensuring no duplicate fallback insertion.
@@ -152,6 +153,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/generate-icons.ps1
 ```
 
 ## Native UI styling
+
+The macOS recording indicator matches the Linux GNOME badge: a content-sized, dark translucent pill with 16-point horizontal padding, an 8-point icon/text gap, bold white text and a red recording dot. It sits 24 points above the visible screen's bottom edge and remains on the same display during processing. The borderless panel cannot become key or main and ignores mouse input; detailed status stays in the menu, tooltip and Logs. Stop is available through the shortcut, Escape or menu rather than an overlay button.
 
 Settings and Logs use Windows common-controls v6 visual styles, DPI-scaled Segoe UI typography, system-color surfaces, consistent spacing, and native keyboard navigation. Settings separates General and Transcription options with a native tab control; validation uses a native task dialog. Logs use a padded, read-only Consolas text area. The nonactivating recording overlay has a rounded silhouette, a smoothed status ball, and a visible Stop affordance. Fonts are owned per window and released after child controls are destroyed.
 

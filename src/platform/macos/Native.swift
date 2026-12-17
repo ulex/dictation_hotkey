@@ -308,6 +308,69 @@ private func hotkey(_ value: String) -> (UInt32, UInt32)? {
     if key == 9 && modifiers == UInt32(cmdKey) { return nil }
     return (key, modifiers)
 }
+// Match the GNOME badge: a dark, input-transparent pill, not a dialog.
+private final class RecordingOverlay: NSPanel {
+    private let label = NSTextField(labelWithString: "")
+    private let icon = NSImageView()
+    private var processing = false
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        ignoresMouseEvents = true
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        animationBehavior = .none
+        let badge = NSView()
+        badge.wantsLayer = true
+        badge.layer?.backgroundColor = NSColor(srgbRed: 25 / 255, green: 25 / 255,
+                                               blue: 28 / 255, alpha: 0.94).cgColor
+        badge.layer?.cornerRadius = 24
+        contentView = badge
+        label.font = .systemFont(ofSize: 13, weight: .bold)
+        label.textColor = .white
+        badge.addSubview(icon)
+        badge.addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("RecordingOverlay is created programmatically") }
+
+    func show(_ message: String) {
+        let starting = !isVisible
+        if starting { processing = false }
+        if message == "Processing…" { processing = true }
+        // Detailed status and errors remain in the menu, tooltip and Logs.
+        label.stringValue = processing ? "Processing…" : "Recording"
+        label.sizeToFit()
+        icon.image = NSImage(systemSymbolName: processing ? "ellipsis" : "circle.fill",
+                             accessibilityDescription: nil)
+        icon.contentTintColor = processing ? .white : NSColor(srgbRed: 1, green: 80 / 255,
+                                                              blue: 80 / 255, alpha: 1)
+        let height = max(16, ceil(label.frame.height)) + 16
+        let width = 16 + 16 + 8 + ceil(label.frame.width) + 16
+        // Keep the display fixed for the session, including processing; resize about the center.
+        let center = frame.midX
+        let bottom = frame.minY
+        setContentSize(NSSize(width: width, height: height))
+        icon.frame = NSRect(x: 16, y: (height - 16) / 2, width: 16, height: 16)
+        label.setFrameOrigin(NSPoint(x: 40, y: (height - label.frame.height) / 2))
+        if starting, let screen = NSScreen.main ?? NSScreen.screens.first {
+            let visible = screen.visibleFrame
+            setFrameOrigin(NSPoint(x: visible.midX - width / 2, y: visible.minY + 24))
+        } else {
+            setFrameOrigin(NSPoint(x: center - width / 2, y: bottom))
+        }
+        orderFrontRegardless()
+    }
+}
+
 private final class Shell: NSObject, NSApplicationDelegate {
     let context: UnsafeMutableRawPointer?
     let action: Action
@@ -328,8 +391,7 @@ private final class Shell: NSObject, NSApplicationDelegate {
     var logs: [String] = []
     var escapeMonitor: Any?
     var localMonitor: Any?
-    var overlay: NSPanel?
-    var overlayLabel: NSTextField?
+    var overlay: RecordingOverlay?
     init(_ context: UnsafeMutableRawPointer?, _ action: @escaping Action, _ config: [String: Any]) {
         self.context = context; self.action = action; self.config = config
     }
@@ -442,27 +504,8 @@ private final class Shell: NSObject, NSApplicationDelegate {
         item?.button?.toolTip = "Dictation Hotkey: \(message)"
         appendLog(message)
         if active {
-            if overlay == nil {
-                let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 72),
-                    styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
-                panel.title = "Dictation Hotkey"
-                panel.level = .floating
-                panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-                panel.isReleasedWhenClosed = false
-                let label = NSTextField(labelWithString: message)
-                label.frame = NSRect(x: 12, y: 28, width: 320, height: 30)
-                label.lineBreakMode = .byTruncatingTail
-                panel.contentView?.addSubview(label)
-                let stop = NSButton(title: "Stop", target: self, action: #selector(self.stop))
-                stop.frame = NSRect(x: 344, y: 20, width: 80, height: 30)
-                panel.contentView?.addSubview(stop)
-                if let frame = NSScreen.main?.visibleFrame {
-                    panel.setFrameOrigin(NSPoint(x: frame.midX - 220, y: frame.minY + 40))
-                }
-                overlay = panel; overlayLabel = label
-            }
-            overlayLabel?.stringValue = message
-            overlay?.orderFrontRegardless()
+            if overlay == nil { overlay = RecordingOverlay() }
+            overlay?.show(message)
         } else { overlay?.orderOut(nil) }
     }
     func error(_ message: String) {
