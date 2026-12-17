@@ -1,6 +1,6 @@
 # Building and validating Dictation Hotkey
 
-Windows 10/11 x64 and macOS 13+ native implementation of Dictation Hotkey. This is the only application implementation in the repository; the legacy Python/Qt app and build pipeline have been removed. Both platforms use the shared Rust session workers, config, protocol and bounded temporary WAV spool. Windows keeps the existing `%APPDATA%/dictation_hotkey/config.json` settings format and uses Win32 UI, WASAPI capture, WinHTTP networking and clipboard/SendInput output. macOS supplies AppKit, AVAudioEngine, URLSession and CGEvent adapters.
+Windows 10/11 x64, macOS 13+ and Linux (GNOME Wayland) native implementation of Dictation Hotkey. This is the only application implementation in the repository; the legacy Python/Qt app and build pipeline have been removed. All platforms use the shared Rust session workers, config, protocol and bounded temporary WAV spool. Windows keeps the existing `%APPDATA%/dictation_hotkey/config.json` settings format and uses Win32 UI, WASAPI capture, WinHTTP networking and clipboard/SendInput output. macOS supplies AppKit, AVAudioEngine, URLSession and CGEvent adapters.
 
 ## What is implemented
 
@@ -34,7 +34,7 @@ cargo test --locked
 cargo build --release --locked --target x86_64-pc-windows-msvc
 ```
 
-From Linux, portable tests and target checks can run, and an MSVC-linked release can be produced with `cargo-xwin`:
+From Linux, with the [Linux development packages](#linux-build-and-packaging) installed, tests and target checks can run, and an MSVC-linked release can be produced with `cargo-xwin`:
 
 ```bash
 cargo fmt --check
@@ -70,7 +70,40 @@ Manual validation on an unlocked Windows desktop (do not run unattended):
 
 ## Linux build and packaging
 
+Install Rust 1.99.0 with rustfmt and Clippy. Linux uses the shared Unix controller in `src/platform/unix/`, GTK 3 and GIO desktop integration, a libpulse capture loop for PipeWire-Pulse, and rustls-based WebSocket and streamed HTTPS clients in `src/platform/linux/`. Install a C compiler and development headers:
+
+```sh
+# Debian / Ubuntu
+sudo apt install build-essential pkg-config libgtk-3-dev libpulse-dev libjson-glib-dev zip
+# Fedora alternative
+sudo dnf install gcc pkgconf-pkg-config gtk3-devel pulseaudio-libs-devel json-glib-devel zip
+```
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --release --locked --target x86_64-unknown-linux-gnu
+target/x86_64-unknown-linux-gnu/release/DictationHotkey --help
+sh tools/package_linux.sh
+```
+
+The tarball in `dist/` contains the single native executable, desktop entry and icon. The script supports native x86_64 and aarch64 GNU/Linux hosts. Use `sh tools/package_linux.sh --flatpak` with the `flatpak` CLI installed to also wrap that binary in a GNOME 50 runtime bundle. Build on a system with a compatible or older glibc (CI uses Ubuntu 24.04). The sandbox requests Wayland, network and PulseAudio sockets plus the companion’s D-Bus name. In standalone mode shortcuts, keyboard/clipboard access and autostart use portals. Native autostart uses the per-user XDG autostart directory. See [Linux setup](README.md#linux-gnome-wayland) for installation and desktop requirements.
+
+`/usr/bin/python3 tests/linux_portal.py` additionally checks the real GIO adapter against a **private mock D-Bus session**, including shortcut activation, permission gating, paste ordering, Unicode transfer by file descriptor and revocation. This development-only check requires Python GObject bindings (`python3-gi` on Debian) and `dbus-run-session`. It never uses the desktop clipboard or sends real input. Rust tests use synthetic audio with a loopback WebSocket server; no API key or microphone is required.
+
+The Linux packager also creates `dist/dictation-hotkey@ulex.github.io.shell-extension.zip` from `resources/linux/gnome/`. Installation and enablement are explicit and separate from the app. The GNOME 48 companion watches the GtkApplication name, controls its exported actions, and serves the `org.gnome.Shell.Extensions.DictationHotkey` interface. The GTK adapter in `src/platform/linux/shell.c` pins a unique peer per recording and only the active application peer may call the extension. The extension requires a recent local toggle gesture for direct insertion, tracks the target window and input focus, and rejects stale session IDs. The Rust controller paces direct text in UTF-8 chunks of at most 3500 bytes. A successful D-Bus reply means the input method queued the text, not that the target accepted it. Do not retry ambiguous commits as paste.
+
+Run `sh tests/linux_shell.sh` with `gjs`, `dbus-run-session` and the Linux development headers. It runs the real C and GJS bridge on a private session bus with a fake panel and text field, testing gesture and sender checks, Unicode, focus changes and clipboard fallback. No live GNOME session is used.
+
+Before release, manually test both installations in GNOME Wayland:
+
+- Confirm shortcut approval, rebinding, `--toggle` fallback, one running instance, notification Stop, reopening the hidden window and optional native tray without the companion.
+- On GNOME 48, enable the companion before launching the app. Verify one panel icon and shortcut, recording/processing states, rebinding and conflict handling. Test mixed scripts and emoji in Firefox and Kitty on native Wayland with a known clipboard value. Check focus changes, lock/unlock, unsupported fields, extension disable/re-enable, and switching back to portal paste.
 - With the GNOME companion, start dictation in both windowed and fullscreen apps. Check that the badge stays at the bottom center of the starting monitor across focus and fullscreen changes, passes clicks through and leaves typing focus intact. Verify Recording → Processing → hidden, including cleanup on quit or extension disable.
+- Approve and deny keyboard/clipboard access, revoke during recording, and try Unicode paste in a disposable editor. Test Copy last text with the app focused. Clipboard managers can request a transfer without the intended app accepting the paste; the transfer is not proof of insertion.
+- Test real microphone input, disconnects, realtime and batch transcription, interrupted connections after partial insertion, no duplicates, temporary file deletion and quitting during upload.
+- Explicitly enable and disable login startup and check after logging out and back in. Never automate these live desktop checks.
 
 ## macOS build and packaging
 

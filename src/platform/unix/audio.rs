@@ -1,4 +1,4 @@
-use crate::macos_bridge;
+use crate::unix_bridge;
 use std::{
     ffi::c_void,
     io,
@@ -18,7 +18,7 @@ extern "C" fn pcm<F: FnMut(&[u8]) -> io::Result<()> + Send>(
     data: *const u8,
     len: usize,
 ) -> i32 {
-    // Swift serializes tap callbacks and waits for them before returning dh_capture.
+    // Both adapters serialize PCM callbacks and finish them before returning.
     let capture = unsafe { &mut *(context as *mut Capture<'_, F>) };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         (capture.emit)(unsafe { std::slice::from_raw_parts(data, len) })
@@ -41,7 +41,7 @@ pub fn capture(
             error: None,
         };
         let result = unsafe {
-            macos_bridge::dh_capture(
+            unix_bridge::dh_capture(
                 (&mut capture as *mut Capture<'_, F>).cast(),
                 stopped::<F>,
                 pcm::<F>,

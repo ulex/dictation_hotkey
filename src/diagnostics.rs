@@ -12,10 +12,12 @@ pub fn log(message: &str) {
     #[cfg(windows)]
     crate::logs_ui::log(message);
     #[cfg(target_os = "macos")]
-    if let Ok(message) = crate::macos_bridge::string(message) {
-        unsafe { crate::macos_bridge::dh_ui_log(message.as_ptr()) };
+    if let Ok(message) = crate::unix_bridge::string(message) {
+        unsafe { crate::unix_bridge::dh_ui_log(message.as_ptr()) };
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    LOG.lock().unwrap_or_else(|e| e.into_inner()).push(message);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     let _ = message;
 }
 
@@ -90,6 +92,10 @@ impl Drop for BatchTimingLog {
         ));
     }
 }
+#[cfg(target_os = "linux")]
+pub(crate) static LOG: std::sync::LazyLock<std::sync::Mutex<Ring>> =
+    std::sync::LazyLock::new(Default::default);
+
 #[derive(Default)]
 pub struct Ring {
     entries: VecDeque<String>,

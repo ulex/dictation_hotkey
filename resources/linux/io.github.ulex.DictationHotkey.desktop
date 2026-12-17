@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Dictation Hotkey
+Comment=Dictate into the focused app or copy a transcript
+Exec=DictationHotkey
+Icon=io.github.ulex.DictationHotkey
+Categories=Utility;Accessibility;
+Keywords=Speech;Microphone;Transcription;
+Terminal=false
+Actions=Toggle;Clipboard;
+
+[Desktop Action Toggle]
+Name=Toggle Dictation
+Exec=DictationHotkey --toggle
+
+[Desktop Action Clipboard]
+Name=Record to Clipboard
+Exec=DictationHotkey --clipboard

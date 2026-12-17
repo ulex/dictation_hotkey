@@ -3,7 +3,7 @@ name = "dictation-hotkey-native"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Native streaming dictation for Windows and macOS"
+description = "Native streaming dictation for Windows, macOS and Linux"
 
 [[bin]]
 name = "DictationHotkey"
@@ -12,6 +12,13 @@ path = "src/main.rs"
 [dependencies]
 serde_json = "1"
 base64 = "0.22"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+tokio = { version = "1", features = ["fs", "rt", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
@@ -24,6 +31,8 @@ windows = { version = "0.61", features = ["Win32_Media_Audio", "Win32_Media_Mult
 
 [build-dependencies]
 embed-resource = "3"
+cc = "1"
+pkg-config = "0.3"
 
 [profile.release]
 opt-level = "s"

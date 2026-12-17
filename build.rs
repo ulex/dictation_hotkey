@@ -1,4 +1,22 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        let mut native = cc::Build::new();
+        for library in ["gtk+-3.0", "gio-unix-2.0", "json-glib-1.0", "libpulse"] {
+            let info = pkg_config::probe_library(library).unwrap_or_else(|_| {
+                panic!("Install {library} development files (see BUILDING.md)")
+            });
+            native.includes(info.include_paths);
+        }
+        println!("cargo:rerun-if-changed=src/platform/linux");
+        native
+            .file("src/platform/linux/audio.c")
+            .file("src/platform/linux/desktop.c")
+            .file("src/platform/linux/portal.c")
+            .file("src/platform/linux/shell.c")
+            .flag("-Wno-unused-parameter")
+            .compile("dictation_linux");
+        println!("cargo:rustc-link-lib=dl");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/platform/macos/Native.swift");
         println!("cargo:rerun-if-changed=resources/macos/Info.plist");

@@ -23,16 +23,18 @@ fn main() {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn main() {
-    if let Err(error) = dictation_hotkey_native::macos_app::run() {
+    if let Err(error) = dictation_hotkey_native::unix_app::run() {
         eprintln!("Dictation Hotkey: {error}");
         std::process::exit(1);
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn main() {
-    eprintln!("Dictation Hotkey supports Windows and macOS; this platform can run core tests.");
+    eprintln!(
+        "Dictation Hotkey supports Windows, macOS and Linux; this platform can run core tests."
+    );
     std::process::exit(1);
 }

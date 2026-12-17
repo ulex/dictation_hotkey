@@ -1,16 +1,15 @@
-//! Cocoa controller adapter. All state and output dispatch are owned by the main thread.
+//! Shared Cocoa/GTK controller. All state and output dispatch belong to the main thread.
 use crate::{
     bounded::Queue,
     config::Config,
-    macos_bridge as ffi, paths,
+    paths,
     runtime::{self, Control, Event},
     session::{Controller, Phase, Ticket},
+    unix_bridge as ffi,
 };
 use std::{
     ffi::{c_char, c_void, CStr},
-    fs::{self, File, OpenOptions},
-    io,
-    os::fd::AsRawFd,
+    fs, io,
     path::PathBuf,
     sync::{Arc, Mutex},
     thread::JoinHandle,
@@ -35,6 +34,8 @@ fn error(message: &str) {
     }
 }
 fn status(message: &str, busy: bool) {
+    #[cfg(target_os = "linux")]
+    crate::diagnostics::log(message);
     if let Ok(text) = ffi::string(message) {
         unsafe { ffi::dh_ui_status(text.as_ptr(), i32::from(busy)) }
     }
@@ -52,7 +53,11 @@ impl App {
         if unsafe { ffi::dh_ui_config(json.as_ptr()) } == 0 {
             return Err(io::Error::other("Settings were not saved."));
         }
-        if let Err(e) = next.save(&self.path) {
+        #[cfg(target_os = "macos")]
+        let saved = next.save(&self.path);
+        #[cfg(target_os = "linux")]
+        let saved = paths::save(&next, &self.config, &self.path);
+        if let Err(e) = saved {
             let old = ffi::string(&self.config.to_json()?)?;
             if unsafe { ffi::dh_ui_config(old.as_ptr()) } == 0 {
                 return Err(io::Error::other("Settings save failed and shortcut/login rollback failed. Reopen Settings to reconcile the changes."));
@@ -78,6 +83,9 @@ impl App {
             return Err(io::Error::other("Enter your Mistral API key in Settings."));
         }
         self.config.validate()?;
+        #[cfg(target_os = "linux")]
+        let clipboard = clipboard || unsafe { ffi::dh_begin_output() } == 0;
+        #[cfg(target_os = "macos")]
         if !clipboard && unsafe { ffi::dh_can_insert() } == 0 {
             return Err(io::Error::other("Text insertion is not enabled for this build. Choose Enable Text Insertion in the menu, then allow this app in Accessibility. If it is already checked, remove the old entry and add the current app again, then quit and reopen it. Focus a text field before starting dictation. Record to Clipboard is available without this permission."));
         }
@@ -115,6 +123,14 @@ impl App {
                 return Err(e);
             }
         }
+        #[cfg(target_os = "linux")]
+        if clipboard {
+            status(
+                "Recording to clipboard — use the shortcut or Stop to finish",
+                true,
+            );
+            return Ok(());
+        }
         status("Recording — shortcut or menu Stop to finish", true);
         Ok(())
     }
@@ -125,6 +141,15 @@ impl App {
         if self.pending.is_empty() || Instant::now() < self.next_output {
             return;
         }
+        // Wayland text-input-v3 strings must fit in one message (4000 bytes).
+        // Pace large commits separately; clipboard paste can transfer a whole batch.
+        #[cfg(target_os = "linux")]
+        let end = if unsafe { ffi::dh_direct_output() } != 0 {
+            self.pending.floor_char_boundary(3500)
+        } else {
+            self.pending.len()
+        };
+        #[cfg(target_os = "macos")]
         let end = self
             .pending
             .char_indices()
@@ -152,7 +177,8 @@ impl App {
             return;
         }
         self.pending.drain(..end);
-        self.next_output = Instant::now() + Duration::from_millis(100);
+        let interval = if cfg!(target_os = "linux") { 250 } else { 100 };
+        self.next_output = Instant::now() + Duration::from_millis(interval);
     }
     fn poll(&mut self) {
         // Process an entire bounded queue each tick. No UI closures accumulate per delta.
@@ -210,7 +236,24 @@ impl App {
                 _ => (),
             }
         }
+        #[cfg(target_os = "linux")]
+        if self.worker.is_some() {
+            match unsafe { ffi::dh_paste_state() } {
+                1 => return,
+                -1 => {
+                    self.insertion_failed = true;
+                    self.core.clipboard_only = true;
+                    self.pending.clear();
+                    status("Paste was not requested — switching to clipboard", true);
+                }
+                _ => (),
+            }
+        }
         self.flush();
+        #[cfg(target_os = "linux")]
+        if unsafe { ffi::dh_paste_state() } == 1 {
+            return;
+        }
         if self.worker.as_ref().is_some_and(|w| w.is_finished()) && self.pending.is_empty() {
             if let Some(worker) = self.worker.take() {
                 let _ = worker.join();
@@ -238,6 +281,11 @@ impl App {
                             }
                         } else if copied {
                             "Copied transcript"
+                        } else if cfg!(target_os = "linux")
+                            && self.core.clipboard_only
+                            && !self.core.text.is_empty()
+                        {
+                            "Clipboard copy unconfirmed — use Copy Last Text if needed"
                         } else if partial {
                             "Ready — fallback transcript in Copy Last Text"
                         } else {
@@ -291,6 +339,17 @@ impl App {
                 }
                 self.save(next)?;
             }
+            #[cfg(target_os = "linux")]
+            9 => {
+                let lines = crate::diagnostics::LOG
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .snapshot();
+                let lines = ffi::string(&lines)?;
+                unsafe { ffi::dh_ui_log(lines.as_ptr()) };
+            }
+            #[cfg(target_os = "linux")]
+            10 => crate::diagnostics::log(text),
             6 => self.poll(),
             7 => {
                 if let Some(control) = &self.control {
@@ -318,8 +377,12 @@ extern "C" fn action(context: *mut c_void, code: i32, text: *const c_char) {
         _ => (),
     }
 }
-fn instance(path: &std::path::Path) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
+#[cfg(target_os = "macos")]
+fn instance(path: &std::path::Path) -> io::Result<fs::File> {
+    use std::{
+        fs::OpenOptions,
+        os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    };
     unsafe extern "C" {
         fn flock(fd: i32, operation: i32) -> i32;
     }
@@ -336,8 +399,27 @@ fn instance(path: &std::path::Path) -> io::Result<File> {
     Ok(lock)
 }
 pub fn run() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    let command = {
+        let mut args = std::env::args().skip(1);
+        let arg = args.next().unwrap_or_else(|| "--settings".to_owned());
+        if arg == "--help" {
+            println!("DictationHotkey [--settings | --toggle | --stop | --clipboard | --background | --quit]");
+            return Ok(());
+        }
+        if args.next().is_some()
+            || !matches!(
+                arg.as_str(),
+                "--settings" | "--toggle" | "--stop" | "--clipboard" | "--background" | "--quit"
+            )
+        {
+            return Err(io::Error::other("Unknown option. See --help."));
+        }
+        ffi::string(&arg)?
+    };
     let path = paths::config()?;
     fs::create_dir_all(path.parent().unwrap())?;
+    #[cfg(target_os = "macos")]
     let _instance = instance(&path.with_extension("lock"))?;
     let config = Config::load(&path)?;
     let json = ffi::string(&config.to_json()?)?;
@@ -354,12 +436,31 @@ pub fn run() -> io::Result<()> {
         insertion_failed: false,
         next_output: Instant::now(),
     };
-    unsafe { ffi::dh_run((&mut app as *mut App).cast(), action, json.as_ptr()) }
+    #[cfg(target_os = "macos")]
+    unsafe {
+        ffi::dh_run((&mut app as *mut App).cast(), action, json.as_ptr())
+    }
+    // GtkApplication routes subsequent invocations to the owner on the session bus.
+    #[cfg(target_os = "linux")]
+    let result = unsafe {
+        ffi::dh_run(
+            (&mut app as *mut App).cast(),
+            action,
+            json.as_ptr(),
+            command.as_ptr(),
+        )
+    };
     if let Some(control) = app.control.take() {
         control.cancel();
     }
     if let Some(worker) = app.worker.take() {
         let _ = worker.join();
+    }
+    #[cfg(target_os = "linux")]
+    if result != 0 {
+        return Err(io::Error::other(
+            "GTK startup failed. Check the Wayland display and D-Bus session.",
+        ));
     }
     Ok(())
 }
@@ -405,6 +506,7 @@ mod tests {
             assert_eq!(app.core.last_text, "Complete dictated text 🎤");
         }
     }
+    #[cfg(target_os = "macos")]
     #[test]
     fn single_instance_lock_is_released_on_drop() {
         let path =
