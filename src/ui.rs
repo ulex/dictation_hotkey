@@ -75,6 +75,9 @@ impl Theme {
     pub fn body_font(&self) -> HFONT {
         self.body.handle()
     }
+    pub fn heading_font(&self) -> HFONT {
+        self.heading.handle()
+    }
 }
 // GWLP_USERDATA is reserved for this owned Theme in each of our UI windows.
 pub unsafe fn theme(hwnd: HWND) -> Option<&'static Theme> {

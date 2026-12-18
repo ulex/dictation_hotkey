@@ -6,7 +6,7 @@ Windows 10/11 x64, macOS 13+ and Linux (GNOME Wayland) native implementation of 
 
 - Single-instance hidden Win32 controller and tray menu.
 - Win+H/Copilot low-level hotkey suppression plus custom `RegisterHotKey` shortcuts.
-- Click-to-stop overlay, Settings dialog, Logs dialog, Copy Last Text, batch-mode toggle, startup shortcut management.
+- Click-through recording badge, Settings dialog, Logs dialog, Copy Last Text, batch-mode toggle, startup shortcut management.
 - Event-driven WASAPI capture to 16 kHz mono PCM16 through the Windows audio engine.
 - Incremental lossless FLAC spool with a one-hour PCM quota, a separate encoded-file size cap and drop-time deletion; no full-session audio buffer in RAM. The pure-Rust encoder runs on the session worker in 4096-sample (256 ms) blocks during recording. Stop encodes at most one final partial block, updates 34 bytes of metadata and syncs/closes the file; it never rereads or converts the full recording. Realtime audio and silence warmup are unchanged, and warmup never enters the FLAC.
 - Mistral realtime WebSocket adapter over WinHTTP with SDK-equivalent warmup, audio append, flush/end, bounded receive parsing, and graceful finalization.
@@ -66,7 +66,8 @@ Manual validation on an unlocked Windows desktop (do not run unattended):
 - Start Dictation Hotkey **before** RDP, enter full-screen RDP, and verify Win+H/Copilot starts and stops local dictation without triggering the remote shortcut.
 - Switch between local apps and RDP, switch full-screen/windowed modes, and reconnect. Verify interception recovers within about one second.
 - Hold a shortcut across a refresh tick, exercise key repeat and both Windows-key release orders, and verify no duplicate toggles, stuck modifiers, or unwanted Start activation. Bare Windows-key behavior is unchanged.
-- Verify custom shortcuts, Escape-to-stop, overlay Stop, clipboard restoration, and quitting still work. Test remote text insertion separately from shortcut interception.
+- Verify custom shortcuts, Escape-to-stop, tray-left-click stopping, clipboard restoration, and quitting still work. Test remote text insertion separately from shortcut interception.
+- Check that the badge stays centered over the bottom taskbar on the starting display, passes clicks through and never takes focus. Test mixed DPI, auto-hide and switching displays between “Recording” and “Processing…”.
 
 ## Linux build and packaging
 
@@ -156,7 +157,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/generate-icons.ps1
 
 The macOS recording indicator matches the Linux GNOME badge: a content-sized, dark translucent pill with 16-point horizontal padding, an 8-point icon/text gap, bold white text and a red recording dot. It sits 24 points above the visible screen's bottom edge and remains on the same display during processing. The borderless panel cannot become key or main and ignores mouse input; detailed status stays in the menu, tooltip and Logs. Stop is available through the shortcut, Escape or menu rather than an overlay button.
 
-Settings and Logs use Windows common-controls v6 visual styles, DPI-scaled Segoe UI typography, system-color surfaces, consistent spacing, and native keyboard navigation. Settings separates General and Transcription options with a native tab control; validation uses a native task dialog. Logs use a padded, read-only Consolas text area. The nonactivating recording overlay has a rounded silhouette, a smoothed status ball, and a visible Stop affordance. Fonts are owned per window and released after child controls are destroyed.
+Settings and Logs use Windows common-controls v6 visual styles, DPI-scaled Segoe UI typography, system-color surfaces, consistent spacing, and native keyboard navigation. Settings separates General and Transcription options with a native tab control; validation uses a native task dialog. Logs use a padded, read-only Consolas text area. Fonts are owned per window and released after child controls are destroyed.
+
+The Windows recording badge is a content-sized, 32-DIP-high pill with a red dot and “Recording”, switching to “Processing…” after Stop. It uses the full monitor bounds to overlay the bottom taskbar, with a small bottom inset when there is no bottom taskbar. Stop via the shortcut, Escape or tray icon. Notices expire automatically; detailed messages remain in the tray and Logs.
 
 Windows 11 rounded window frames are requested on a best-effort basis; Windows 10 keeps its standard frame. No web view, WinUI, custom control framework, or runtime asset package is required. System high-contrast colors remain supported. Manual visual checks at different DPI levels, tab/keyboard navigation, and high-contrast checks are still required; interactive tests must be run explicitly on an unlocked desktop.
 
@@ -200,4 +203,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/measure-native-idle.ps
 
 Desktop input tests assert that the controlled window is foreground before injecting text. A background agent shell, locked desktop, or elevated foreground application can prevent activation; run them from a foreground PowerShell window rather than bypassing Windows input security.
 
-The Win+H shell-level regression now passes against the patched release (the original build reproduces unwanted Start activation). Successful microphone capture, authenticated realtime/batch transcription, physical-key recording toggles (Win+H/Copilot/custom), Escape/overlay stopping, fallback after partial insertion, target-app/RDP behavior, active-session resource budgets, and clean-machine runtime behavior still need validation before broad publication. The Windows session used for the recorded run had no default microphone capture endpoint and no Mistral API key.
+The Win+H shell-level regression now passes against the patched release (the original build reproduces unwanted Start activation). Successful microphone capture, authenticated realtime/batch transcription, physical-key recording toggles (Win+H/Copilot/custom), Escape/tray stopping, fallback after partial insertion, target-app/RDP behavior, active-session resource budgets, and clean-machine runtime behavior still need validation before broad publication. The Windows session used for the recorded run had no default microphone capture endpoint and no Mistral API key.

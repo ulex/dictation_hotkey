@@ -79,7 +79,7 @@ Use a Windows session with a working default microphone and a valid Mistral key:
 
 1. Run the WASAPI probe, then dictate real speech in realtime mode. Check first-text latency and preservation of final words on stop.
 2. Test Win+H replacement, physical Copilot combinations, and a registered custom hotkey. Parser/matcher unit tests do not establish actual global-hook behavior.
-3. Stop via the hotkey, Escape, and clicking the overlay; exercise rapid restart and Quit during active capture/network operations.
+3. Stop via the hotkey, Escape, and left-clicking the tray icon. Check that the badge over the taskbar passes clicks through. Exercise rapid restart and Quit during active capture/network operations.
 4. Test batch mode and tray-left-click clipboard-only recording with authenticated API responses.
 5. Force realtime failure before any output and after partial insertion. Verify complete batch results are recoverable without duplicate text. Current fallback coverage is state-machine testing, not a live service/session failure.
 6. Validate Ctrl+Shift+V in terminals, target editors/browsers, elevated-target/UIPI recovery, and RDP input behavior. Current successful input tests use a controlled Win32 EDIT.

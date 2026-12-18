@@ -10,7 +10,7 @@ Before downloading, you might want to try the [online demo](https://huggingface.
 
 - **Real-time transcription** — text appears as you speak, not after you stop
 - **Multiple hotkey options** — Win+H (replaces Windows dictation), Copilot key, or a custom shortcut; macOS defaults to Control+Option+D; GNOME requests Ctrl+Alt+D
-- **Recording status** — click Stop in the overlay or the GNOME notification
+- **Recording status** — a compact, click-through badge on Windows, macOS and GNOME with the companion, or a notification on standalone GNOME
 - **Escape to stop** — global on Windows, subject to permissions on macOS, and when the app has focus on GNOME
 - **Batch transcription mode** — losslessly compresses audio to a bounded temporary FLAC while recording, then uploads it to Mistral after Stop
 - **Native applications** — Windows executable, macOS menu-bar app and Linux GTK app; no Python, Qt, or bundled speech model required
@@ -38,7 +38,9 @@ Download the package for your system from the [latest release](../../releases/la
 1. Run `DictationHotkey.exe` and enter your API key in Settings.
 2. Select Win+H, the Copilot key, or a custom shortcut; macOS defaults to Control+Option+D, then save your settings.
 3. Focus the window where you want text inserted and press the shortcut to start dictating.
-4. Press the shortcut again, press Esc, or click the overlay to stop.
+4. Press the shortcut again, press Esc, or left-click the tray icon to stop.
+
+A small **Recording** badge sits over the center of the taskbar on the display where you start dictation. It switches to **Processing…** when you stop. Clicks pass through to the taskbar.
 
 Right-click the tray icon for Settings, Logs, Copy Last Text, batch mode, and Quit. Left-click the tray icon to start a clipboard-only recording instead of typing into the focused window.
 
@@ -90,7 +92,7 @@ Native settings, including the API key, are in `$XDG_CONFIG_HOME/dictation_hotke
 
 Build from source using the instructions below, or use the matching `DictationHotkey-macos-arm64.zip` / `DictationHotkey-macos-x64.zip` release artifact. Move **Dictation Hotkey.app** to Applications and launch it. Open Settings from the microphone menu-bar icon and enter your Mistral API key.
 
-Control+Option+D toggles recording. Configure a different shortcut using Control, Option, Command or Shift plus a letter, digit or F1–F20. Shortcuts use physical key positions; Command+V is reserved for paste output. Use the shortcut, overlay Stop button or menu Stop to finish; Escape also works when macOS allows keyboard monitoring. Record to Clipboard captures without inserting into the focused app.
+Control+Option+D toggles recording. Configure a different shortcut using Control, Option, Command or Shift plus a letter, digit or F1–F20. Shortcuts use physical key positions; Command+V is reserved for paste output. Use the shortcut or menu Stop to finish; Escape also works when macOS allows keyboard monitoring. Record to Clipboard captures without inserting into the focused app.
 
 Allow Microphone access when prompted. For insertion, select **Enable Text Insertion…** and grant Accessibility access in System Settings → Privacy & Security. Paste uses Command+V; Unicode keystrokes are also available. If insertion fails, the transcript remains available through Copy Last Text. After partial realtime insertion, batch fallback keeps the complete result for copying without reinserting it.
 

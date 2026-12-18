@@ -4,7 +4,7 @@ use dictation_hotkey_native::{
     config::Config,
     hotkey::{self, Action, Matcher},
     logs_ui, output,
-    overlay::{Overlay, STOP_MESSAGE},
+    overlay::Overlay,
     paths,
     runtime::{self, Control, Event},
     session::{Controller, Phase, Ticket},
@@ -41,7 +41,7 @@ const CLASS: &str = "DictationHotkeyNativeController";
 const TRAY: u32 = WM_APP + 1;
 const TOGGLE: u32 = WM_APP + 2;
 const RESULT: u32 = WM_APP + 3;
-// WM_APP + 4 is overlay::STOP_MESSAGE.
+const STOP_MESSAGE: u32 = WM_APP + 4;
 const RDP_FOREGROUND: u32 = WM_APP + 5;
 const REFRESH_HOOK: u32 = WM_APP + 6;
 const HOOK_INTERVAL_MS: u32 = 1000;
@@ -318,11 +318,25 @@ impl App {
             || !self.pending.is_empty()
             || self.pending_copy.is_some()
     }
-    fn show(&mut self, status: &str, persistent: bool) {
+    fn show(&mut self, status: &str, important: bool) {
+        self.update_status(status);
+        // Keep detailed messages in the tray and Logs during dictation.
+        if self.capturing() {
+            self.overlay.recording();
+        } else if !self.quitting
+            && matches!(
+                self.core.phase,
+                Phase::DrainingRealtime | Phase::SubmittingBatch
+            )
+        {
+            self.overlay.processing();
+        } else {
+            self.overlay.notice(&self.status, important);
+        }
+    }
+    fn update_status(&mut self, status: &str) {
         self.status = status.chars().take(512).collect();
         logs_ui::log(&self.status);
-        self.overlay
-            .show(&self.status, self.capturing(), persistent);
         tray(
             self.hwnd,
             NIM_MODIFY,
@@ -443,7 +457,7 @@ impl App {
                 sound(true);
                 self.show(
                     if clipboard_only {
-                        "Recording to clipboard - click or press Escape to stop"
+                        "Recording to clipboard - click tray icon or press Escape to stop"
                     } else {
                         "Recording - hotkey or Escape to stop"
                     },
@@ -559,6 +573,7 @@ impl App {
             if let Some(worker) = self.worker.take() {
                 if worker.join().is_err() {
                     self.error = true;
+                    self.core.fail(self.core.ticket, "session worker crashed");
                     self.terminal = Some(self.core.ticket);
                     self.show("Session worker crashed", true);
                 }
@@ -644,18 +659,19 @@ impl App {
                 }
             } else {
                 self.core.finish(ticket);
-                self.show(
-                    if self.partial_fallback {
-                        "Partial text inserted; complete result available in Copy Last Text"
-                    } else if self.core.text.is_empty() {
-                        "No speech detected"
-                    } else if self.core.clipboard_only {
-                        "Transcript copied to clipboard"
-                    } else {
-                        "Done"
-                    },
-                    self.partial_fallback,
-                );
+                if self.partial_fallback {
+                    self.show(
+                        "Partial text inserted; complete result available in Copy Last Text",
+                        true,
+                    );
+                } else if self.core.text.is_empty() {
+                    self.show("No speech detected", false);
+                } else if self.core.clipboard_only {
+                    self.show("Transcript copied to clipboard", false);
+                } else {
+                    self.overlay.hide();
+                    self.update_status("Done");
+                }
             }
             self.frozen = None;
             tray(self.hwnd, NIM_MODIFY, &self.status, 101);
@@ -845,13 +861,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         STOP_MESSAGE => {
-            with_app(|app| {
-                if app.capturing() {
-                    app.stop();
-                } else if !app.busy() {
-                    app.overlay.hide();
-                }
-            });
+            with_app(App::stop);
             0
         }
         TRAY if lp as u32 == WM_LBUTTONUP => {
